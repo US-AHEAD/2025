@@ -3,8 +3,7 @@
 # Generates test data for the HitFiltering project.
 #
 #   python generateData.py --part 1   ->  part1/{data.txt, mask.h, expected_output.txt}
-#   python generateData.py --part 2   ->  part2/{data.txt, mask_ranges.txt, mask_bitmap.bin,
-#                                              mask_bitmap_info.txt, expected_output.txt}
+#   python generateData.py --part 2   ->  part2/{data.txt, mask_ranges.txt, expected_output.txt}
 #
 # All values in the .txt streams are written in decimal.
 import os
@@ -131,25 +130,6 @@ def write_mask_ranges(path, mask, cfg):
                 f.write("%d %d %d\n" % (m, lo, hi))
 
 
-def write_mask_bitmap(path, infoPath, mask, cfg):
-    nCh = cfg["numChannels"]
-    wordsPerModule = (nCh + 31) // 32
-    bitmap = np.zeros((cfg["numDetectorModules"], wordsPerModule), dtype="<u4")
-    for m, ranges in mask.items():
-        for lo, hi in ranges:
-            for c in range(lo, hi + 1):
-                bitmap[m, c // 32] |= np.uint32(1 << (c % 32))
-    bitmap.tofile(path)
-    with open(infoPath, "w") as f:
-        f.write("mask_bitmap.bin: baseline packed layout of the mask (one possible DDR layout, not the only one)\n\n")
-        f.write("Format       : little-endian uint32 words, no header\n")
-        f.write("Modules      : %d (index 0 .. %d)\n" % (cfg["numDetectorModules"], cfg["numDetectorModules"] - 1))
-        f.write("Channels     : %d per module\n" % nCh)
-        f.write("Words/module : %d\n" % wordsPerModule)
-        f.write("Total size   : %d bytes\n\n" % bitmap.nbytes)
-        f.write("Channel c of module m is masked iff  (word[m*%d + c/32] >> (c%%32)) & 1  == 1\n" % wordsPerModule)
-
-
 def main():
     np.random.seed(args.seed)
     outDir = os.path.join(os.path.dirname(os.path.abspath(__file__)), cfg["outDir"])
@@ -172,7 +152,6 @@ def main():
         write_mask_header(os.path.join(outDir, "mask.h"), mask, cfg)
     else:
         write_mask_ranges(os.path.join(outDir, "mask_ranges.txt"), mask, cfg)
-        write_mask_bitmap(os.path.join(outDir, "mask_bitmap.bin"), os.path.join(outDir, "mask_bitmap_info.txt"), mask, cfg)
 
     nIn = sum(len(h) for _, h in blocks)
     nOut = sum(len(h) for _, h in filtered)

@@ -92,24 +92,45 @@ can be updated (e.g. a new noisy channel is found) without re-synthesizing the k
 |---|---|
 | `data.txt` | input stream: 1000 modules picked from 0–4095, random order, channels 0–1279 |
 | `mask_ranges.txt` | the full mask as a raw list: one `moduleIndex firstChannel lastChannel` per line (inclusive), sorted by module |
-| `mask_bitmap.bin` | the same mask, pre-packed as one bit per channel (layout in `mask_bitmap_info.txt`) |
-| `mask_bitmap_info.txt` | description of the bitmap layout |
 | `expected_output.txt` | the correct output stream |
 
-`mask_bitmap.bin` is **one** possible DDR layout, provided as a baseline. You are free (and encouraged) to design
-your own layout from `mask_ranges.txt` and to compare the two.
+`mask_ranges.txt` is only the *information* about which channels are masked. It is **not** a memory layout. Deciding
+how to pack it into DDR is the core design problem of this part.
 
-**Task:** extend your Part 1 kernel so that it gets the mask from a DDR buffer, and keep the hit stream flowing. The
-host (or the testbench, for C simulation and co-simulation) reads the mask file, packs it into the layout you chose,
-and passes it to the kernel as a pointer argument.
+**Task:**
+1. Design a DDR layout for the mask.
+2. Write the host-side code (or testbench code, for C simulation and co-simulation) that reads `mask_ranges.txt`,
+   packs it into your layout, and passes the buffer to the kernel as a pointer argument.
+3. Extend your Part 1 kernel so that it reads the mask from that buffer, and keep the hit stream flowing.
 
-**Questions to think about**
-- *Sizing:* how many bits does the full mask take as a bitmap? As a range list? Compare that with the BRAM/URAM
-  available on the target FPGA. Now redo the estimate for the full ITk strip detector (~18,000 modules). Why do we
-  insist on DDR?
-- *Layout:* when a module header arrives, what does the kernel need to fetch, and from where? With the raw range
-  list, how do you even find where a module's ranges start? Would an index or offset table help? Which layout needs the
-  fewest DDR transactions per module? Which uses the least memory?
+**Designing the DDR layout.** Work through these questions before you write any kernel code, and justify your final
+choice in the report:
+- *What does the kernel need?* When a module header arrives, what is the minimum information the kernel needs before
+  it can decide on that module's first hit? Is it "a list of ranges", "one flag per channel", or something else?
+- *Finding a module:* the kernel only knows the module index. Given that index, how does it compute the DDR address of
+  that module's mask? Can it compute the address directly, or does it need an extra lookup first? What does that cost
+  in latency?
+- *Fixed vs variable size:* modules have anywhere from 0 to several masked ranges, and some are completely dead.
+  - Would you give every module the same number of bytes in DDR, or only store what is needed?
+  - What does each choice cost in memory? What does it cost in address calculation?
+- *Representation:* compare at least two representations, for example per-channel flags versus a list of ranges.
+  - How many bytes per module does each need: in the worst case, on average, and for an unmasked module?
+  - How much logic does it take to check one hit against each?
+  - Does the answer change if the noise turns out to be scattered single channels rather than wide regions?
+- *Unmasked modules:* most modules have no masked channels at all. Does your layout make them cheap? Do they need any
+  DDR access at all?
+- *Alignment and width:* DDR is read in bursts of wide words (e.g. 512 bits = 64 bytes).
+  - How many of those words does one module's mask occupy in your layout?
+  - Does a module's mask ever straddle a word boundary?
+  - Would padding or alignment reduce the number of reads per module?
+- *Updates:* if a new noisy channel is found tomorrow, what has to be rewritten in DDR? Only that module's data, or
+  everything after it?
+- *Prototype and compare:* write a small script that packs `mask_ranges.txt` into each candidate layout, and tabulate:
+  the total size, the number of DDR words read per module, and the logic needed to test a hit. Then pick one.
+
+**Then think about the kernel**
+- *Sizing:* compare the size of your layout with the BRAM/URAM available on the target FPGA. Now redo the estimate
+  for the full ITk strip detector (~18,000 modules). Why do we insist on DDR?
 - *Latency:* a DDR read takes tens to hundreds of clock cycles. Modules arrive in random order, so where does this
   latency show up in your design? Can you start fetching a module's mask as soon as its header arrives? Can you fetch
   the next module's mask while the current module's hits are still being processed? What would you need in order to
