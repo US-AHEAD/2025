@@ -1,0 +1,9 @@
+mask_bitmap.bin: baseline packed layout of the mask (one possible DDR layout, not the only one)
+
+Format       : little-endian uint32 words, no header
+Modules      : 4096 (index 0 .. 4095)
+Channels     : 1280 per module
+Words/module : 40
+Total size   : 655360 bytes
+
+Channel c of module m is masked iff  (word[m*40 + c/32] >> (c%32)) & 1  == 1
